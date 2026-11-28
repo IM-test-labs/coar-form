@@ -41,6 +41,9 @@ window.COAR_CONFIG = {
   SUBMIT_ROLES: ["country_director"],
  
   // ArcGIS usernames that see the "Example data" panel on the Dashboards tab (add / remove demonstration records)
-  ADMIN_USERS: ["qasimm"]
+  ADMIN_USERS: ["qasimm"],
+ 
+  // ArcGIS usernames allowed to reopen a submitted checklist (Dashboards > Country profile > Reopen for changes)
+  REOPEN_USERS: ["qasimm"]
 };
  
