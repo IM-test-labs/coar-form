@@ -293,6 +293,12 @@ table.mx{border-collapse:separate;border-spacing:2px;font-size:.76rem}
 .cm-bar{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:end}
 .cm-l .cm-t{margin-top:3px}.cm-l mark{background:#ffe08a;color:inherit;padding:0 2px;border-radius:2px}
 @media (max-width:600px){.cm-bar{grid-template-columns:minmax(0,1fr)}}
+.ev-t{display:grid;gap:4px;max-height:560px;overflow:auto}
+.ev-r{display:grid;grid-template-columns:minmax(0,1.4fr) 92px minmax(60px,1fr) 56px;gap:10px;align-items:center;font-size:.84rem;padding:3px 4px;border-radius:6px;cursor:pointer}
+.ev-r:hover{background:var(--surface)}.ev-r .pill{justify-self:start;white-space:nowrap}
+.ev-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-b{height:10px;background:var(--empty);border-radius:5px;overflow:hidden;display:block}.ev-b i{display:block;height:100%;background:var(--accent)}
+.ev-v{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 /* guidelines */
 @media (max-width:620px){.vtabs{flex-wrap:wrap;max-width:100%}.vtabs button{padding:6px 7px;font-size:.74rem}}
 .gd-hero{gap:6px}.gd-lead{margin:0;font-size:1.02rem}
@@ -1322,6 +1328,35 @@ function timelineChart(series, y){ // series: [{label, dates:[ms], cls}]; x = we
     <text x="${(L + W - R) / 2}" y="${H - 2}" text-anchor="middle" class="ax">Weeks before and after the deadline</text>
     ${series.map(line).join("")}</svg>`;
 }
+
+function evidenceTable(y){
+  const anyLinks = (DASH.data || []).some(a => ITEMS.some(it => a[it.id + "_link"]));
+  const rows = DATA.countries.map(c => { const a = recFor(c.v, y); if (!a) return null; const ov = calcTotals(a).overall_avg, ev = evidenceStat(a); if (ov == null || !ev.n) return null;
+    const e = ev.ok / ev.n, flag = cp(ov) >= 75 && e < 0.5; return {c, ov, ev, e, flag}; }).filter(Boolean).sort((p, q) => (q.flag - p.flag) || p.e - q.e || q.ov - p.ov);
+  const flagged = rows.filter(r => r.flag).length;
+  return `<div class="panel"><h2>Evidence behind the scores, ${esc(y)}</h2>
+    <p class="sub">For requirements that ask for a document and are scored 3: the share that has the link. "Check" marks offices with a green overall score but less than half of the links, where a closer look may be worth it.</p>
+    ${!anyLinks ? `<p class="note warn">No document links are recorded in the layer yet, so evidence can't be measured.</p>`
+      : rows.length ? `${flagged ? `<p class="muted" style="margin:0 0 8px"><b>${flagged}</b> office${flagged === 1 ? "" : "s"} to check.</p>` : ""}<div class="ev-t">${rows.map(r => `<div class="ev-r" data-c2="${r.c.v}"><span class="ev-n">${esc(r.c.l)}${r.flag ? ` <span class="pill a">Check</span>` : ""}</span><span class="pill ${ragClass(r.ov)}" title="Overall compliance">${fp(r.ov)}</span>
+        <span class="ev-b" data-tip="${esc(r.c.l)}: ${r.ev.ok} of ${r.ev.n} have a link"><i style="width:${Math.round(r.e * 100)}%"></i></span><span class="ev-v">${r.ev.ok}/${r.ev.n}</span></div>`).join("")}</div>
+        <div class="legend" style="margin-top:8px"><span>Pill: overall compliance</span><span><i class="dot" style="background:var(--accent)"></i>Bar: share with a document link</span></div>`
+      : `<p class="muted">No office has scored a requirement that asks for a document as 3 yet.</p>`}</div>`;
+}
+function statusTable(y){
+  const N = DATA.countries.length, dl = Date.UTC(Number(y), 5, 1, 23, 59);
+  const rows = DATA.countries.map(c => { const a = recFor(c.v, y), st = statusOf(a), done = a ? ITEMS.filter(it => answered(a, it)).length : 0; return {c, a, st, done, p: done / ITEMS.length}; })
+    .sort((p, q) => ({Submitted:0, "In progress":1, "Not started":2})[p.st] - ({Submitted:0, "In progress":1, "Not started":2})[q.st] || q.p - p.p);
+  const sub = rows.filter(r => r.st === "Submitted").length;
+  const cut = Date.UTC(Number(y) - 1, 5, 1, 23, 59) - (dl - Date.now());   // same point before last year's deadline
+  const inCycle = Date.now() <= dl + 120 * 864e5 && Date.now() >= dl - 400 * 864e5;
+  const prevSub = DATA.countries.map(c => recFor(c.v, String(Number(y) - 1))).filter(a => a && a.submission_status === "submitted" && a.submitted_at && Number(a.submitted_at) <= cut).length;
+  const hasPrev = inCycle && DATA.countries.some(c => recFor(c.v, String(Number(y) - 1)));
+  return `<div class="panel"><h2>Where each office stands, ${esc(y)}</h2>
+    <p class="sub"><b>${sub} of ${N}</b> submitted${hasPrev ? ` · same point last year: ${prevSub}` : ""}. Bars show the share of requirements answered.</p>
+    <div class="ev-t">${rows.map(r => { const late = r.st === "Submitted" && r.a.submitted_at && Number(r.a.submitted_at) > dl;
+      return `<div class="ev-r" data-c2="${r.c.v}"><span class="ev-n">${esc(r.c.l)}</span><span class="pill ${r.st === "Submitted" ? (late ? "a" : "g") : r.st === "In progress" ? "n" : "r"}">${r.st === "Submitted" ? (late ? "Submitted late" : "Submitted") : r.st}</span>
+        <span class="ev-b st" data-tip="${esc(r.c.l)}: ${r.done} of ${ITEMS.length} answered"><i style="width:${Math.round(r.p * 100)}%;${r.st === "Submitted" ? "" : "background:var(--na)"}"></i></span><span class="ev-v">${r.st === "Submitted" && r.a.submitted_at ? new Date(Number(r.a.submitted_at)).toLocaleDateString(undefined, {day:"numeric", month:"short"}) : Math.round(r.p * 100) + "%"}</span></div>`; }).join("")}</div></div>`;
+}
 function viewPortfolio(){
   const y = String(DASH.year), N = DATA.countries.length, recs = DATA.countries.map(c => recFor(c.v, y)).filter(Boolean);
   const yrs = yearsAvail().filter(yy => Number(yy) <= Number(y) && subRecs(yy).length);
@@ -1342,10 +1377,8 @@ function viewPortfolio(){
       <div class="pf-ov"><span class="muted">Overall</span><b>${fp(ovVals[ovVals.length - 1] ?? null)}</b>${ovVals.length > 1 && ovVals[ovVals.length - 1] != null && ovVals[ovVals.length - 2] != null ? dArrow(ovVals[ovVals.length - 1] - ovVals[ovVals.length - 2]) : ""}</div></div>
     <div class="pf-grid">${secs.map(x => `<div class="pf-card" data-tip="${esc(secName(x.s))}: ${yrs.map((yy, i) => `${yy} ${fp(x.vals[i] ?? null)}`).join(" · ")}"><div class="pf-t">${esc(secName(x.s))}</div><div class="pf-v"><b class="c-txt-${ragClass(x.last)}">${fp(x.last ?? null)}</b>${x.d != null ? dArrow(x.d) : ""}</div>${spark(x.vals)}</div>`).join("")}</div></div>
   <div class="two" style="margin-top:16px">
-    <div class="panel"><h2>Self-assessment and evidence</h2><p class="sub">Each dot is an office. Offices in the shaded corner score themselves high but have few of the document links asked for.</p>
-      ${pts.length ? scatterChart(pts) : `<p class="muted">No office has scored a requirement that asks for a document as 3 yet.</p>`}</div>
-    <div class="panel"><h2>Submissions towards 1 June</h2><p class="sub">Cumulative number of offices that submitted, ${ser.map(sr => sr.year).join(" compared with ")}.</p>
-      ${timelineChart(ser, y)}<div class="legend"><span><i class="dot" style="background:var(--accent)"></i>${esc(y)}</span>${ser.length > 1 ? `<span><i class="dot" style="background:var(--na)"></i>${Number(y) - 1}</span>` : ""}</div></div>
+    ${evidenceTable(y)}
+    ${statusTable(y)}
   </div>
   <div class="panel" style="margin-top:16px"><div class="panel-head"><div><h2>Biggest gaps across the portfolio, ${esc(y)}</h2><p class="sub">The 15 requirements most often scored 1 or 2, all sections together.</p></div>${legend()}</div>
     <div class="hb">${gaps.map(g => `<div class="hb-row rqfull"><span class="hb-l"><span class="mono">${g.it.id.replace("_","-")}</span> ${esc(g.it.q)} <span class="tag">${esc(secName(SECTIONS.find(s => s.code === g.it.code)))}</span></span>${hbar(g.st, g.it.q, g.it.id)}<span class="hb-v"><b class="pill ${g.st.r ? "r" : "a"}">${g.low} office${g.low === 1 ? "" : "s"}</b></span></div>`).join("") || `<p class="muted">No requirement scored 1 or 2 yet.</p>`}</div></div>
