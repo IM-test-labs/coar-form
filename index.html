@@ -299,6 +299,9 @@ table.mx{border-collapse:separate;border-spacing:2px;font-size:.76rem}
 .ev-n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-b{height:10px;background:var(--empty);border-radius:5px;overflow:hidden;display:block}.ev-b i{display:block;height:100%;background:var(--accent)}
 .ev-v{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.ro-bar{display:flex;gap:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap;margin-bottom:12px;font-size:.85rem}
+.ro-form{margin-bottom:16px;border:2px solid var(--amber)}
+.ro-form textarea{min-height:70px}
 /* guidelines */
 @media (max-width:620px){.vtabs{flex-wrap:wrap;max-width:100%}.vtabs button{padding:6px 7px;font-size:.74rem}}
 .gd-hero{gap:6px}.gd-lead{margin:0;font-size:1.02rem}
@@ -724,6 +727,7 @@ function renderForm(){
           <div><div class="eyebrow">${esc(lbl(DATA.countries, APP.country))} · ${esc(APP.year)} · ${esc(lbl(DATA.roles, APP.role))}</div><h1>Country Office Annual Requirements Checklist</h1></div>
           <button class="btn" id="change">Change country or year</button>
         </div>
+        ${!ro && a.ho_review_status === "reopened" ? `<p class="note warn"><b>Head Office has reopened this checklist for changes.</b> ${a.ho_review_comment && !isDummy(a) ? esc(a.ho_review_comment.replace(/[.\s]+$/, "")) + ". " : ""}Make the changes, then the Country Director submits it again from Review and submit.</p>` : ""}
         ${copyOffer()}
         ${ro ? `<p class="note ok">Submitted to HO${a.submitted_by ? ` by ${esc(a.submitted_by)}` : ""}${a.submitted_at ? ` on ${fmtDate(a.submitted_at)}` : ""}. This assessment is now read-only. Contact HO if it needs to be reopened.</p>` : welcome}
         <div class="legend">
@@ -853,9 +857,10 @@ function bindForm(){
   on("cancel-submit", "onclick", () => { APP.confirming = false; renderForm(); });
   on("do-submit", "onclick", async () => {
     const btn = document.getElementById("do-submit"); btn.disabled = true; btn.textContent = "Submitting…";
-    Object.assign(APP.pending, {submission_status:"submitted", submitted_by:APP.user.name, submitted_at:Date.now()});
+    const resub = APP.rec.ho_review_status === "reopened" ? {ho_review_status:"resubmitted"} : {};
+    Object.assign(APP.pending, {submission_status:"submitted", submitted_by:APP.user.name, submitted_at:Date.now()}, resub);
     const ok = await flush();
-    if (ok) { Object.assign(APP.rec, {submission_status:"submitted", submitted_by:APP.user.name, submitted_at:Date.now()}); APP.confirming = false; renderForm(); toast("Submitted to HO"); }
+    if (ok) { Object.assign(APP.rec, {submission_status:"submitted", submitted_by:APP.user.name, submitted_at:Date.now()}, resub); APP.confirming = false; renderForm(); toast("Submitted to HO"); }
     else { delete APP.pending.submission_status; delete APP.pending.submitted_by; delete APP.pending.submitted_at; btn.disabled = false; btn.textContent = "Yes, submit to HO"; toast("Could not submit – check your connection and try again"); }
   });
   on("d-off", "onchange", e => { APP.demoOffline = e.target.checked; if (!e.target.checked) flush(); });
@@ -1416,6 +1421,43 @@ function dlvByLead(offices){
     <div class="legend" style="margin-top:8px"><span><i class="dot" style="background:var(--green)"></i>Delivered</span><span><i class="dot" style="background:var(--amber)"></i>Partially</span><span><i class="dot" style="background:var(--red)"></i>Not yet</span><span><i class="dot" style="background:var(--empty);outline:1px solid var(--line)"></i>Not reported</span></div></div>`;
 }
 
+/* ---- HO: reopen a submitted checklist so the country office can amend and resubmit ---- */
+const canReopen = () => DEMO || (!!APP.user && (CONFIG.REOPEN_USERS || CONFIG.ADMIN_USERS || []).map(u => String(u).toLowerCase()).includes(String(APP.user.username || "").toLowerCase()));
+async function reopenRecord(c, y, reason){
+  const note = `Reopened by ${APP.user.name} on ${new Date().toLocaleDateString(undefined, {day:"numeric", month:"short", year:"numeric"})}${reason ? ": " + reason : ""}`;
+  const ch = {submission_status:"draft", ho_review_status:"reopened"};
+  if (DEMO) { const r = recFor(c, y); if (r) Object.assign(r, ch, {ho_review_comment:note});
+    const ds = new DemoStore(), rec = await ds.find(c, y); if (rec) await ds.update(rec.oid, {...ch, ho_review_comment:note}); return; }
+  const st = new ArcGISStore(CONFIG.LAYER_URL); await st.init();
+  const rec = await st.find(c, y); if (!rec) throw new Error("The record could not be found.");
+  if (!isDummy(rec.attrs)) ch.ho_review_comment = note;      // example records keep their marker
+  await st.update(rec.oid, ch);
+}
+function reopenPanel(a, c, y){
+  if (!a) return "";
+  if (a.submission_status !== "submitted") return a.ho_review_status === "reopened" ? `<p class="note warn">${a.ho_review_comment && !isDummy(a) ? esc(a.ho_review_comment.replace(/[.\s]+$/, "")) : "Reopened for changes"}. Waiting for the country office to resubmit.</p>` : "";
+  if (!canReopen()) return a.ho_review_status === "resubmitted" ? `<p class="note ok">Resubmitted after HO reopened it.</p>` : "";
+  if (!DASH.reopen) return `<div class="ro-bar">${a.ho_review_status === "resubmitted" ? `<span class="muted">Resubmitted after HO reopened it.</span>` : `<span class="muted">Submitted checklists are locked for the country office.</span>`}<button class="btn" id="ro-open">Reopen for changes</button></div>`;
+  return `<div class="panel ro-form"><h2>Reopen the ${esc(y)} checklist for ${esc(lbl(DATA.countries, c))}?</h2>
+    <p class="sub">The country office can then change answers, and the Country Director submits it again. Everything already entered is kept. They see your reason at the top of their checklist.</p>
+    <div class="fld"><label for="ro-reason">Reason (shown to the country office)</label><textarea id="ro-reason" placeholder="For example: please add the links for LEG-03 and FIN-04, and review section 7.">${esc(DASH.reopenReason || "")}</textarea></div>
+    ${DASH.reopenErr ? `<p class="note err">${esc(DASH.reopenErr)}</p>` : ""}
+    <div class="nav-btns" style="margin:10px 0 0"><button class="btn" id="ro-no">Cancel</button><button class="btn pri" id="ro-yes" ${DASH.reopenBusy ? "disabled" : ""}>${DASH.reopenBusy ? "Reopening…" : "Yes, reopen"}</button></div></div>`;
+}
+function bindReopen(){
+  const g = id => document.getElementById(id);
+  if (g("ro-open")) g("ro-open").onclick = () => { DASH.reopen = true; DASH.reopenErr = ""; renderDash(); };
+  if (g("ro-no")) g("ro-no").onclick = () => { DASH.reopen = false; renderDash(); };
+  if (g("ro-reason")) g("ro-reason").oninput = e => { DASH.reopenReason = e.target.value; };
+  if (g("ro-yes")) g("ro-yes").onclick = async () => {
+    DASH.reopenBusy = true; renderDash();
+    try { await reopenRecord(DASH.country, String(DASH.year), (DASH.reopenReason || "").trim()); DASH.reopen = false; DASH.reopenReason = "";
+      if (!DEMO) { DASH.data = null; await loadDash(true); } toast("Reopened. The country office can now make changes and resubmit."); }
+    catch(e) { DASH.reopenErr = "Could not reopen: " + e.message + (e.message.includes("permission") || e.message.includes("not permitted") ? "" : " Check that editing (update) is enabled on the main layer."); }
+    DASH.reopenBusy = false; renderDash();
+  };
+}
+
 /* ---- views ---- */
 function renderDash(){
   const root = $app();
@@ -1441,6 +1483,7 @@ function renderDash(){
     <p class="muted" style="font-size:.78rem;margin-top:16px" ${["dlv","comments"].includes(DASH.mode) ? "hidden" : ""}>How compliance is calculated: each requirement scored 3 (fully) counts 100%, 2 (partially) 50% and 1 (not in compliance) 0%; N/A and unanswered requirements are left out. ${THRESH}.</p>`;
   root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { DASH.mode = b.dataset.mode; dashHash(); renderDash(); });
   bindAdmin();
+  bindReopen();
   if (DASH.mode === "comments") { drawComments();
     const cq = document.getElementById("cm-q"); if (cq) cq.oninput = () => { DASH.cq = cq.value; drawComments(); };
     const cs = document.getElementById("cm-sec"); if (cs) cs.onchange = () => { DASH.csec = cs.value; drawComments(); }; }
@@ -1448,8 +1491,8 @@ function renderDash(){
   const c1 = document.getElementById("d-csv"); if (c1) c1.onclick = () => csvRequirements();
   const c2 = document.getElementById("d-csv2"); if (c2) c2.onclick = () => csvDeliverables();
   const on = (id, fn) => { const el = document.getElementById(id); if (el) el.onchange = fn; };
-  on("d-country", e => { DASH.country = e.target.value; renderDash(); });
-  on("d-year", e => { DASH.year = e.target.value; renderDash(); });
+  on("d-country", e => { DASH.country = e.target.value; DASH.reopen = false; renderDash(); });
+  on("d-year", e => { DASH.year = e.target.value; DASH.reopen = false; renderDash(); });
   on("d-section", e => { DASH.section = e.target.value; dashHash(); renderDash(); });
   root.querySelectorAll("[data-c2]").forEach(el => el.onclick = () => { DASH.country = el.dataset.c2; DASH.mode = "country"; dashHash(); renderDash(); window.scrollTo({top:0}); });
   document.getElementById("d-refresh").onclick = async () => { DASH.data = null; renderDash(); };
@@ -1490,7 +1533,7 @@ function viewCountry(){
   const delta = (ov != null && pt && pt.overall_avg != null) ? ov - pt.overall_avg : null;
   const reds = ITEMS.filter(it => a[it.id] === "1"), ambers = ITEMS.filter(it => a[it.id] === "2");
   const overallSt = {r:t.total_red, am:t.total_amber, g:t.total_green, na:t.total_na};
-  return `<div class="kpis">
+  return `${reopenPanel(a, c, y)}<div class="kpis">
       <div class="kpi"><span class="l">Overall compliance</span><span class="v">${fp(ov)}</span><span class="s">${ov != null ? `<span class="pill ${ragClass(ov)}">${rag(ov)}</span>` : ""} ${delta != null ? `${dArrow(delta)} <span class="delta">vs ${Number(y) - 1}</span>` : ""}</span></div>
       <div class="kpi"><span class="l">Status</span><span class="v" style="font-size:1.2rem">${statusOf(a)}</span><span class="s">${a.submitted_by ? `by ${esc(a.submitted_by)}${a.submitted_at ? ", " + new Date(a.submitted_at).toLocaleDateString() : ""}` : "not yet submitted"}</span></div>
       <div class="kpi"><span class="l">Requirements answered</span><span class="v">${answered}<small> / ${n}</small></span><span class="s">${pct(answered, n)}% complete</span></div>
