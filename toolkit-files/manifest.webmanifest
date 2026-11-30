@@ -1,0 +1,20 @@
+{
+  "name": "CO Requirements Toolkit – Norwegian People's Aid",
+  "short_name": "CO Toolkit",
+  "description": "Country Office Annual Requirements Checklist, Deliverables Tracker and Dashboards.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3F4F0",
+  "theme_color": "#033520",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "shortcuts": [
+    {"name": "Requirements Checklist", "url": "./#checklist"},
+    {"name": "Deliverables", "url": "./#deliverables"},
+    {"name": "Dashboards", "url": "./#dashboard"}
+  ]
+}
