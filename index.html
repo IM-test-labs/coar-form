@@ -1553,6 +1553,10 @@ function viewCountry(){
       <div class="kpi"><span class="l">Requirements answered</span><span class="v">${answered}<small> / ${n}</small></span><span class="s">${pct(answered, n)}% complete</span></div>
       <div class="kpi"><span class="l">Not in compliance</span><span class="v">${t.total_red}</span><span class="s">${t.total_amber} partially · ${t.total_green} fully · ${t.total_na} N/A</span></div>
     </div>
+    <div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><h2>Scores by section</h2><p class="sub">Each ring shows the share of the section's requirements by score; the percentage is the section's compliance.</p></div>${legend()}</div>
+      <div class="sec-grid">${SECTIONS.map(s => { const st = calcSection(a, s.code), m = bySec(s.code).length, v = st[s.code+"_avg"], ps = prev ? calcSection(prev, s.code)[s.code+"_avg"] : null, d = (v != null && ps != null) ? v - ps : null;
+        return `<div class="sec-card">${donut(segsOf({r:st[s.code+"_red"], am:st[s.code+"_amber"], g:st[s.code+"_green"], na:st[s.code+"_na"]}, secName(s)), m, 92, 14, fp(v))}
+          <div class="sc-t"><b>${esc(secName(s))}</b><span>${st[s.code+"_red"]} red · ${st[s.code+"_amber"]} amber · ${st[s.code+"_green"]} green${st[s.code+"_na"] ? ` · ${st[s.code+"_na"]} N/A` : ""}</span><span class="muted">${st[s.code+"_done"]}/${m} answered${d != null ? ` · ${dArrow(d)}` : ""}</span></div></div>`; }).join("")}</div></div>
     <div class="two">
       <div class="panel"><h2>All requirements</h2><p class="sub">Share of the ${n} requirements by score.</p>
         <div class="dn-big">${donut(segsOf(overallSt, "All sections"), n, 200, 30, fp(ov), "compliance")}
@@ -1567,10 +1571,7 @@ function viewCountry(){
       </div>
     </div>
     <div class="two" style="margin-top:16px">${changePanel(a, prev, y)}${evidencePanel(a)}</div>
-    <div class="panel" style="margin-top:16px"><div class="panel-head"><div><h2>Scores by section</h2><p class="sub">Each ring shows the share of the section's requirements by score; the percentage is the section's compliance.</p></div>${legend()}</div>
-      <div class="sec-grid">${SECTIONS.map(s => { const st = calcSection(a, s.code), m = bySec(s.code).length, v = st[s.code+"_avg"], ps = prev ? calcSection(prev, s.code)[s.code+"_avg"] : null, d = (v != null && ps != null) ? v - ps : null;
-        return `<div class="sec-card">${donut(segsOf({r:st[s.code+"_red"], am:st[s.code+"_amber"], g:st[s.code+"_green"], na:st[s.code+"_na"]}, secName(s)), m, 92, 14, fp(v))}
-          <div class="sc-t"><b>${esc(secName(s))}</b><span>${st[s.code+"_red"]} red · ${st[s.code+"_amber"]} amber · ${st[s.code+"_green"]} green${st[s.code+"_na"] ? ` · ${st[s.code+"_na"]} N/A` : ""}</span><span class="muted">${st[s.code+"_done"]}/${m} answered${d != null ? ` · ${dArrow(d)}` : ""}</span></div></div>`; }).join("")}</div></div>`;
+`;
 }
 
 
